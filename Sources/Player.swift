@@ -3,6 +3,9 @@ import AVFoundation
 import UniformTypeIdentifiers
 
 @MainActor final class Player: ObservableObject {
+    @Published var signedIn = false
+    @Published var accountOpen = false
+    @Published var serviceStatus = "启动中"
     @Published var current = Track.demos[0]
     @Published var queue = Track.demos
     @Published var library = [Track]()
@@ -16,9 +19,12 @@ import UniformTypeIdentifiers
     @Published var volume = 0.65 { didSet { audio.volume = Float(volume) } }
     @Published var mode = 0
     @Published var message = ""
-    @Published var scripts = [String:String]()
-    var source:String { scripts[sourceName] ?? "" }
-    @Published var catalog:Catalog = .full
+    @Published var previewOption:Track?
+    var previewLookup:Task<Void,Never>?
+    var playbackTask:Task<Void,Never>?
+    @Published var catalog:Catalog = .lx
+    @Published var searchStatus = ""
+    var searchTask:Task<Void,Never>?
     @Published var history = [Track]()
     @Published var picks = [Track]()
     @Published var reason = ""
@@ -38,7 +44,6 @@ import UniformTypeIdentifiers
     var lastTime = 0.0
     var imported = [String:[Verse]]()
     var activeVerse:Int? { verses.lastIndex{$0.time <= progress+offset} }
-    @Published var sourceName = ""
     @Published var loading = false
     @Published var searching = false
     let audio = AVPlayer()
@@ -48,12 +53,16 @@ import UniformTypeIdentifiers
     var requestID = UUID()
     var generated = [String:URL]()
     init() {
+        Task {
+            let data = try? await Embedded.shared.call("health")
+            serviceStatus = data == nil ? "不可用 · 直连备用" : "已连接"
+        }
         audio.volume = Float(volume)
         library = read("library")
         hearts = read("hearts")
         history = read("history")
-        if let name = UserDefaults.standard.string(forKey:"catalogV3"),let saved = Catalog(rawValue:name),saved != .lx { catalog = saved }
-        if catalog == .full || catalog == .instrumental {
+        if let name = UserDefaults.standard.string(forKey:"catalogV6"),let saved = Catalog(rawValue:name.replacingOccurrences(of:" · LX",with:"")) { catalog = saved }
+        if catalog == .all || catalog == .full || catalog == .instrumental {
             current = fullTracks[0]; queue = fullTracks
             loadLyrics()
             if catalog == .full {
@@ -100,29 +109,12 @@ import UniformTypeIdentifiers
         }
         save(hearts,"hearts")
     }
-    func pick(script:Bool) {
+    func pick() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = script ? [.javaScript] : [.audio]
-        panel.allowsMultipleSelection = !script
-        guard panel.runModal() == .OK,let first = panel.url else { return }
-        if script {
-            let alert = NSAlert()
-            alert.messageText = "信任并启用 \(first.lastPathComponent)？"
-            alert.informativeText = "脚本可向 HTTPS 地址发送请求，包含所选歌曲信息，也可能访问内网。仅导入你信任的脚本。退出后自动停用。"
-            alert.addButton(withTitle:"取消")
-            alert.addButton(withTitle:"启用")
-            guard alert.runModal() == .alertSecondButtonReturn else { return }
-            guard let code = try? String(contentsOf:first,encoding:.utf8),!code.isEmpty,code.utf8.count < 3000000 else { message = "请选择 3 MB 以内的 UTF-8 脚本";return }
-            let name = code.components(separatedBy:.newlines).prefix(15).first{ $0.contains("@name ") }?.components(separatedBy:"@name ").last?.trimmingCharacters(in:.whitespaces)
-            var label = String((name ?? first.lastPathComponent).prefix(48))
-            if label.isEmpty { label = first.lastPathComponent }
-            let base = label
-            var n = 1
-            while let old = scripts[label],old != code { n += 1;label = base+" (\(n))" }
-            scripts[label] = code
-            sourceName = label
-            select(.lx)
-        } else {
+        panel.allowedContentTypes = [.audio]
+        panel.allowsMultipleSelection = true
+        guard panel.runModal() == .OK else { return }
+        do {
             for url in panel.urls where !library.contains(where:{$0.url == url}) {
                 let parts = url.deletingPathExtension().lastPathComponent.components(separatedBy:" - ")
                 library.append(Track(id:url.absoluteString,title:parts.dropFirst().isEmpty ? parts[0] : parts.dropFirst().joined(separator:" - "),artist:parts.count > 1 ? parts[0] : "本地音乐",url:url,theme:library.count%3,kind:"本地"))
@@ -132,6 +124,7 @@ import UniformTypeIdentifiers
         }
     }
     func resetSearch() {
+        searchTask?.cancel(); searchStatus = ""
         results = []; requestID = UUID(); searching = false; message = ""
     }
     func find() {
@@ -141,12 +134,26 @@ import UniformTypeIdentifiers
         guard !q.isEmpty || [.full,.instrumental,.radio].contains(catalog) else { return }
         let id = requestID, selected = catalog
         searching = true
-        Task {
+        let targets = selected == .all ? Catalog.aggregate : [selected]
+        let local = selected == .all ? library : []
+        searchTask = Task {
             defer { if requestID == id { searching = false } }
-            do {
-                let list = try await search(q,catalog:selected)
-                if requestID == id { results = list }
-            } catch { if requestID == id { message = error.localizedDescription } }
+            var pool = [Catalog:[Track]](), failed = [String]()
+            await withTaskGroup(of:(Catalog,[Track]?).self) { group in
+                for target in targets {
+                    group.addTask { (target,try? await search(q,catalog:target)) }
+                }
+                for await (target,rows) in group {
+                    guard requestID == id,!Task.isCancelled else { group.cancelAll();return }
+                    if let rows { pool[target] = rows } else { failed.append(target.rawValue) }
+                    let candidates = local + targets.flatMap { pool[$0] ?? [] }
+                    let sorted = await Task.detached { ranked(candidates,query:q) }.value
+                    guard requestID == id,!Task.isCancelled else { group.cancelAll();return }
+                    results = sorted
+                    searchStatus = "匹配 "+String(sorted.count)+" 首 · 已响应 "+String(pool.count)+"/"+String(targets.count)
+                    if !failed.isEmpty { searchStatus += " · 暂不可用 "+failed.joined(separator:"、") }
+                }
+            }
         }
     }
     func toggle() {
@@ -162,6 +169,9 @@ import UniformTypeIdentifiers
         play(queue[(i+n+shift)%n])
     }
     func play(_ track:Track) {
+        playbackTask?.cancel()
+        previewLookup?.cancel()
+        previewOption = nil
         if let end { NotificationCenter.default.removeObserver(end) }
         audio.pause()
         audio.replaceCurrentItem(with:nil)
@@ -169,39 +179,54 @@ import UniformTypeIdentifiers
         current = track
         loadLyrics()
         progress = 0; duration = 0; playing = false; message = ""; loading = true
-        let id = UUID(), code = source, cached = generated[track.id]
+        let id = UUID(), cached = generated[track.id]
         generation = id
-        Task {
+        playbackTask = Task {
             defer { if id == generation { loading = false } }
             do {
-                let url:URL
-                if let existing = track.url ?? cached { url = existing }
-                else if track.kind == "LX" {
-                    guard catalog == .lx && !code.isEmpty else { throw Problem("请先在音源管理中导入 LX 脚本") }
-                    url = try await Task.detached { try resolve(Job(code:code,track:track)) }.value
+                let item:AVPlayerItem
+                if track.kind == "LX" {
+                    item = try await directItem(track)
                 } else {
-                    url = try await Task.detached { try track.demoURL() }.value
-                    generated[track.id] = url
+                    let url:URL
+                    if let existing = track.url ?? cached { url = existing }
+                    else {
+                        url = try await Task.detached { try track.demoURL() }.value
+                        generated[track.id] = url
+                    }
+                    if url.isFileURL && !FileManager.default.fileExists(atPath:url.path) { throw Problem("本地文件已移动或删除") }
+                    item = AVPlayerItem(url:url)
                 }
                 guard id == generation else { return }
-                if url.isFileURL && !FileManager.default.fileExists(atPath:url.path) { throw Problem("本地文件已移动或删除") }
-                let item = AVPlayerItem(url:url)
                 end = NotificationCenter.default.addObserver(forName:.AVPlayerItemDidPlayToEndTime,object:item,queue:.main) { [weak self] _ in
-                    Task { @MainActor in if self?.generation == id { self?.step(1,auto:true) } }
+                    Task { @MainActor in
+                        guard let self, self.generation == id else { return }
+                        if track.preview && !self.queue.contains(where:{$0.id == track.id}) {
+                            self.audio.pause()
+                            self.playing = false
+                            self.audio.seek(to:.zero)
+                        } else { self.step(1,auto:true) }
+                    }
                 }
+                previewLookup?.cancel()
+                previewOption = nil
                 audio.replaceCurrentItem(with:item)
                 audio.play();playing = true
-            } catch { if id == generation { message = error.localizedDescription } }
+            } catch {
+                guard id == generation else { return }
+                message = error.localizedDescription
+
+            }
         }
     }
 }
 
 extension Player {
     func select(_ choice:Catalog) {
-        guard choice != .lx || !scripts.isEmpty else { pick(script:true);return }
+
         mixID = UUID(); refreshing = false
         catalog = choice
-        UserDefaults.standard.set(choice.rawValue,forKey:"catalogV3")
+        UserDefaults.standard.set(choice.rawValue,forKey:"catalogV6")
         resetSearch()
         if choice == .radio || choice == .instrumental { query = ""; find() }
         else if choice == .full && tab != "为你推荐" { find() }
@@ -227,7 +252,7 @@ extension Player {
             refreshing = false
             return
         }
-        if selected == .full {
+        if selected == .full || selected == .all {
             let artists = Set((hearts+history).filter{$0.id.hasPrefix("au:")}.map(\.artist))
                 .sorted { taste.scores[$0,default:0] > taste.scores[$1,default:0] }
             let seed = artists.first
@@ -283,15 +308,16 @@ extension Player {
                 verses = Verse.parse(raw)
                 if !verses.isEmpty { lyricStatus = "同名 LRC";return }
             }
-            if !autoLyrics || song.kind == "本地" { lyricStatus = "可导入 LRC 或联网匹配";return }
+            if (!autoLyrics && song.platform != "wy") || song.kind == "本地" { lyricStatus = "可导入 LRC 或联网匹配";return }
         }
         lyricStatus = "正在匹配…"
         lyricTask = Task {
             do {
-                let lines = try await fetchLyrics(song)
+                let lines = try await (song.platform == "wy" ? NetEase.current.lyrics(song) : fetchLyrics(song))
+                guard !lines.isEmpty else { throw Problem("暂无歌词") }
                 guard !Task.isCancelled else { return }
                 verses = lines
-                lyricStatus = "LRCLIB · 自动匹配"
+                lyricStatus = song.platform == "wy" ? "网易云 · 同步歌词" : "LRCLIB · 自动匹配"
             } catch {
                 if !Task.isCancelled { lyricStatus = "暂无同步歌词，可导入 LRC" }
             }

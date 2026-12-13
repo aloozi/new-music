@@ -1,43 +1,90 @@
-# 潮汐音乐 Tide
+<p align="center">
+  <img src="./docs/tide.svg" width="100%" alt="Tide · Music for macOS" />
+</p>
 
-SwiftUI + AVFoundation 原生 macOS 播放器。以大封面、随曲变化的深色背景和常驻控制栏为主。0.3 在 Apple Silicon、macOS 26.2 上构建。
+<h1 align="center">潮汐音乐</h1>
 
-## 运行
+<p align="center">
+  为 Mac 打造的原生音乐播放器。把本地收藏、在线曲库和同步歌词放在同一个窗口里。
+</p>
 
-安装 Xcode Command Line Tools 后，在项目根目录执行
+<p align="center">
+  <strong>0.7.0</strong>　 ·　 macOS　 ·　 Apple Silicon　 ·　 SwiftUI + AVFoundation
+</p>
 
-```sh
+<p align="center">
+  <a href="#开始使用">开始使用</a>　 /　 <a href="#播放与歌词">播放与歌词</a>　 /　 <a href="#从源码构建">从源码构建</a>　 /　 <a href="#开发指南">开发指南</a>
+</p>
+
+## 开始使用
+
+打开 Tide，输入歌名，按 <kbd>Return</kbd>。如果有很多同名版本，试试把歌手也写进去，例如 `林俊杰 背对背拥抱`。搜索会处理简繁体、大小写和常见分隔符，优先显示歌名与歌手都匹配的结果。
+
+| 想听什么 | 从这里开始 |
+| --- | --- |
+| 一首指定的歌 | 在顶部选择曲库，或用「聚合搜索」同时查询多个曲库。点歌曲开始播放，右键可把它加入当前队列。 |
+| Mac 上的收藏 | 进入「本地音乐」点「导入」，一次可以选择多个文件。移动原文件后需要重新导入。 |
+| 平时常听的风格 | 打开「为你推荐」。收藏和最近播放会影响排序。点减号隐藏不感兴趣的曲目。 |
+| 不用选歌的背景音乐 | 在「音源管理」里选择纯音乐，或打开 SomaFM 的连续直播频道。 |
+
+## 播放与歌词
+
+**封面随歌切换，播放栏始终留在底部。** 在队列和歌词间切换时，按 <kbd>Space</kbd> 就能暂停或继续。播放栏支持拖动进度、调节音量、随机播放和单曲循环。
+
+要为本地录音配上歌词，把同名的 UTF-8 歌词文件放在音频旁边。比如 `歌手 - 歌名.flac` 对应 `歌手 - 歌名.lrc`。也可以在歌词页点「导入 LRC」。
+
+- **跳到某一句**　播放完整曲目时，点击对应歌词即可跳转。
+- **校准时间**　用「− 0.5 秒」或「+ 0.5 秒」调整。Tide 会记住每首歌的偏移量。
+- **找到刚才那首歌**　播放满 5 秒后，曲目会出现在「最近播放」里。
+
+> [!NOTE]
+> **全曲、试听和直播** 会分别标注。部分曲目需要账号权限，只有试听时可单独点选片段，或打开官方页面。直播没有固定时长，无法拖动进度。
+
+<details>
+<summary><strong>内置服务与扫码登录</strong></summary>
+
+应用启动时自动运行内置服务，退出时一同关闭。日常播放无需手动安装 Node.js、启动服务器或导入音源脚本。
+
+需要账号权限时，在「音源管理」选择扫码登录，用对应平台的手机应用扫码并确认。扫码会授权内置的第三方客户端，确认前请核对登录提示。会话只保留在服务进程内存中，可随时退出登录。官方网页和内置服务各自管理登录状态。
+
+可播放范围由服务方、地区和账号权限决定。对于按歌曲 ID 请求的版本，Tide 保留原曲标识。其他曲库的自动匹配会核对歌名、歌手和时长，但相同信息仍可能对应不同录音。
+
+</details>
+
+<details>
+<summary><strong>哪些数据留在 Mac 上？</strong></summary>
+
+收藏、播放历史、隐藏记录、本地路径和歌词偏移保存在本机。可在「最近播放」清空历史。
+
+单独搜索将关键词交给选中的曲库。聚合搜索会将关键词发往多个服务。自动匹配可能向其他曲库发送歌名和歌手，推荐会查询常听的歌手。默认曲库按歌曲 ID 获取歌词，其他曲目可选用 [LRCLIB](https://lrclib.net/) 匹配，匹配时会发送歌名与歌手。
+
+</details>
+
+## 从源码构建
+
+准备一台 **Apple Silicon Mac**，安装 Xcode Command Line Tools、Git 和 npm。首次构建需要联网下载锁定的依赖。
+
+```bash
+git clone https://github.com/aloozi/new-music.git
+cd new-music
 bash build.sh
-open outputs/潮汐音乐.app
+open "outputs/潮汐音乐.app"
 ```
 
-脚本使用系统 Swift 编译器，生成图标和封面，进行本地临时签名，验证签名并自测三段原创音频、封面与模拟 LX 解析。压缩包位于 outputs，仅针对构建机架构。未经过 Apple 公证。
+[构建脚本](./build.sh) 编译 Swift 源码、生成封面和图标、打包运行环境，并检查服务版本、代码签名和内置测试。成功后可在 `outputs/` 找到应用和 `Tide-arm64.zip`。构建产物使用本地临时签名，未经 Apple 公证。
 
-## 使用
+## 开发指南
 
-- 点击播放或按空格试听内置曲目。播放栏支持拖动进度、调节音量、列表循环、随机、单曲循环。
-- 在本地音乐页导入系统支持的音频文件。应用记住原路径，移动文件后需要重新导入。收藏和本地列表保存在当前用户的偏好设置中。
-- 输入歌名或歌手，回车搜索所选曲库中的试听片段。点击歌曲会把当前列表设为队列，右键可单独加入队列。
-- 音源管理可选择本地 UTF-8 .js 文件。可导入多个脚本，点名称切换。启用后搜索使用网易云接口，播放调用 LX 的 wy / musicUrl。退出后自动停用。
+| 模块 | 入口 | 职责 |
+| --- | --- | --- |
+| 窗口与交互 | [Screen.swift](./Sources/Screen.swift) · [Player.swift](./Sources/Player.swift) | 页面切换、播放队列、收藏和历史 |
+| 搜索与发现 | [Search.swift](./Sources/Search.swift) · [Discover.swift](./Sources/Discover.swift) | 关键词归一化、版本排序、去重与推荐 |
+| 播放与歌词 | [Playback.swift](./Sources/Playback.swift) · [Lyrics.swift](./Sources/Lyrics.swift) | 音频与时长检查、时间标签解析 |
+| 内置服务 | [Embedded.swift](./Sources/Embedded.swift) · [bridge.cjs](./Service/bridge.cjs) | 子进程生命周期、请求分发与会话管理 |
+| 版本与自测 | [依赖锁文件](./Service/package-lock.json) · [App.swift](./Sources/App.swift) | 固定依赖版本、验证响应解析和播放逻辑 |
 
-## 0.3 全曲播放
+内置服务通过标准输入输出管道与主应用通信，默认不监听 HTTP 端口。开发时也可以在「音源管理」指定 `127.0.0.1` 上的兼容服务端口。内置会话凭据不会转发给该服务。
 
-- 首次启动默认选中「全曲 · Audius」，首页联网加载热门曲目，搜索框支持歌手或歌名，留空按回车查看热门。仅列出声明允许公开播放、未设访问门槛且时长至少一分钟的曲目。实际可用性取决于上传者和网络，可能包括翻唱、混音和非原版录音。
-- 全曲推荐使用近期常听的 Audius 歌手和热门曲目，不自动切回 Apple 或 Deezer 试听。首次加载期间或热门列表不可用时，首页提供 Kevin MacLeod 纯音乐。点击「全曲 · 纯音乐」可单独查看这些作品。
-- 其他曲库的旧收藏及历史记录仍使用原来的播放地址。切换曲库后需要从新列表选歌，正在播放的歌曲不会被替换。
-- 本地文件按实际时长播放。Apple 各区和 Deezer 仅供试听，SomaFM 是直播。LX 脚本能否解析完整音频取决于具体服务。
-- 音乐来源 [Audius](https://audius.co/) 和 [Kevin MacLeod (incompetech.com)](https://incompetech.com/music/royalty-free/licenses/)。Kevin MacLeod 的原曲均保留标题与作者，通过原站在线播放，遵循 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。未将第三方录音打包进应用。
+---
 
-## 0.2 新功能
-
-- 顶部菜单可切换 Apple 美国、香港、日本及 Deezer 试听。SomaFM 提供 6 个连续直播频道。试听链接可能过期，可重新搜索。电台没有固定时长，不能拖动进度。
-- “为你推荐”按收藏和近 80 次有效播放的歌手加权。实际播放 5 秒后计入历史。取最多两位歌手查询当前曲库，与本地曲目混排，降低最近五次听过的歌曲和重复歌手的权重。无在线偏好时随机探索。点减号隐藏歌曲，点“恢复已隐藏”撤销。可在最近播放页清空历史。
-- “歌词”随播放滚动。默认读取本地音频旁的同名 UTF-8 .lrc，也可以手动导入本次会话的歌词。内置纯音乐展示原创配文。完整曲目点击某行跳转，试听片段点击正在唱的那一行校准，支持每次 0.5 秒微调，按歌曲保存时间偏移。
-- 手动点击“联网匹配”会把歌名和歌手发送给 LRCLIB。可在音源管理开启在线曲目自动匹配，默认关闭。不同版本的歌词和时间可能存在偏差。本地歌名采用“歌手 - 歌名”便于匹配。
-- 收藏、屏蔽、偏移和历史保存在本机。打开推荐页时向所选曲库发送歌手名。测试用例覆盖时间标签解析、排名、去重、屏蔽和 Deezer 响应解析。
-
-## 音源范围
-
-参考 [LX Music Desktop](https://github.com/lyswhut/lx-music-desktop) 与 [pdone 音源目录](https://github.com/pdone/lx-music-source)。未内置第三方脚本。JavaScriptCore 子进程仅实现部分 lx.on、send、request 和 EVENT_NAMES，不提供完整 LX 工具库、Node 环境或其他平台接口。部分脚本可能不兼容，第三方目录和链接也可能失效。
-
-仅使用可信且获授权的音源。脚本可通过 HTTPS 访问网络或内网并传输选中曲目的信息。独立进程及 15 秒超时不能替代安全沙箱。自测使用模拟脚本，不验证第三方服务可用性。
+**音乐与致谢**　纯音乐选曲来自 [Kevin MacLeod](https://incompetech.com/music/royalty-free/licenses/)，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授权，通过原站在线播放。另可探索 [Audius](https://audius.co/) 和 [SomaFM](https://somafm.com/)。第三方音乐的权利归各自权利人所有。

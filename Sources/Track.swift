@@ -7,6 +7,7 @@ struct Track: Codable, Identifiable, Equatable {
     var image:URL?
     var theme:Int = 0
     var kind:String = "原创"
+    var metadata:[String:String]?
     static let demos = ["日落之后","薄荷海岸","失重星球"].enumerated().map {
         Track(id:"demo\($0.offset)",title:$0.element,artist:"Tide Studio",theme:$0.offset)
     }

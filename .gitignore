@@ -1,3 +1,5 @@
 .DS_Store
 work/
 outputs/
+
+Service/node_modules/

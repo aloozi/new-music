@@ -16,6 +16,9 @@ struct Cover:View {
 }
 struct Screen:View {
     @StateObject var p = Player()
+    @AppStorage("neteasePort") var neteasePort = 0
+    @State private var website:Track?
+    @State private var apiPort = "3000"
     var list:[Track] {
         switch p.tab {
         case tabs[1]: return p.results
@@ -61,7 +64,13 @@ struct Screen:View {
                         }
                     } else { tracks }
                     if !p.message.isEmpty {
-                        HStack { Text(p.message).lineLimit(2); Button("关闭"){p.message = ""} }.foregroundStyle(.orange)
+                        HStack { Text(p.message).lineLimit(2)
+                            if let clip = p.previewOption,!p.loading { Button(clip.kind.contains("网易云") ? "网易云试听" : "Apple 试听"){p.play(clip)}.foregroundStyle(mint) }
+                            if p.current.platform == "wy" {
+                                if !p.signedIn && neteasePort == 0 && !p.loading { Button("扫码登录"){ p.accountOpen = true }.foregroundStyle(mint) }
+                                Button("官网播放"){ if p.playing { p.toggle() };website = p.current }.foregroundStyle(mint)
+                            } else if let url = p.current.official { Link("官方播放 ↗",destination:url).foregroundStyle(mint) }
+                            Button("关闭"){p.message = ""} }.foregroundStyle(.orange)
                     }
                 }.padding(36).frame(maxWidth:.infinity,maxHeight:.infinity)
             }
@@ -77,6 +86,9 @@ struct Screen:View {
             }.ignoresSafeArea().clipped()
         }
         .frame(minWidth:990,minHeight:680)
+        .onReceive(NotificationCenter.default.publisher(for:Notification.Name("TideServiceEnded"))) { _ in p.signedIn = false;p.serviceStatus = "等待重连" }
+        .sheet(isPresented:$p.accountOpen) { AccountPanel(player:p) }
+        .sheet(item:$website){ OfficialPlayer(song:$0) }
     }
     var sidebar:some View {
         VStack(alignment:.leading,spacing:10) {
@@ -104,7 +116,7 @@ struct Screen:View {
                 Spacer()
                 heart(p.current).font(.title)
             }
-            Text(p.current.artist+" · "+p.current.kind).font(.title3).foregroundStyle(.secondary).lineLimit(1)
+            Text(p.current.artist+" · "+p.current.displayKind).font(.title3).foregroundStyle(.secondary).lineLimit(1)
             Spacer()
         }
     }
@@ -128,13 +140,17 @@ struct Screen:View {
                     Button("清空记录"){ p.history = [];p.save([],"history") }
                 }
                 if p.tab == tabs[3] || p.tab == tabs[0] {
-                    Button { p.pick(script:false) } label:{ Label("导入",systemImage:"plus") }.foregroundStyle(mint)
+                    Button { p.pick() } label:{ Label("导入",systemImage:"plus") }.foregroundStyle(mint)
                 }
             }
             if p.tab == tabs[5] {
                 HStack { if p.refreshing { ProgressView().controlSize(.small) };Text(p.reason).lineLimit(2).foregroundStyle(.secondary) }
             }
-            if p.searching { ProgressView() }
+            if p.tab == tabs[1] && !p.searchStatus.isEmpty {
+                Text(p.searchStatus).font(.caption).foregroundStyle(.secondary)
+            }
+            if p.tab == tabs[1] && p.searching { ProgressView().controlSize(.small) }
+            else if p.tab == tabs[1] && list.isEmpty && p.searchStatus.contains("已响应 0/") { Text("曲库连接失败，请检查网络后重试") }
             else if list.isEmpty && p.tab == tabs[6] { Text("播放超过 5 秒后，歌曲会出现在这里。").foregroundStyle(.secondary) }
             else if list.isEmpty && p.tab == tabs[5] { Text("换一批或恢复已隐藏曲目").foregroundStyle(.secondary) }
             else if list.isEmpty {
@@ -153,7 +169,7 @@ struct Screen:View {
                                     Cover(song:t).frame(width:46,height:46).clipShape(RoundedRectangle(cornerRadius:8))
                                     VStack(alignment:.leading,spacing:5) {
                                         Text(t.title).font(.headline).foregroundStyle(selected ? mint : .white)
-                                        Text(t.artist+" · "+t.kind).font(.caption).foregroundStyle(.secondary)
+                                        Text(t.artist+" · "+t.displayKind).font(.caption).foregroundStyle(.secondary)
                                     }.lineLimit(1)
                                     Spacer()
                                     if selected { Image(systemName:"waveform").foregroundStyle(mint) }
@@ -165,6 +181,7 @@ struct Screen:View {
                             heart(t)
                         }.padding(10).background(selected ? .white.opacity(0.09) : .clear,in:RoundedRectangle(cornerRadius:12))
                         .contextMenu {
+                            if let url = t.official { Link("在官方页面打开",destination:url) }
                             Button("添加到播放队列") { if !p.queue.contains(where:{$0.id == t.id}) { p.queue.append(t) } }
                             if t.kind == "本地" { Button("从本地列表移除") { p.library.removeAll{$0.id == t.id};p.save(p.library,"library") } }
                         }
@@ -194,17 +211,29 @@ struct Screen:View {
                     }
                 }
                 HStack {
-                    Text("LX 脚本").font(.title3.bold())
+                    Text("网易云 API").font(.headline)
+                    Text(neteasePort == 0 ? "内置 · "+p.serviceStatus : "127.0.0.1:"+String(neteasePort)).foregroundStyle(mint)
                     Spacer()
-                    Link("pdone 音源目录 ↗",destination:URL(string:"https://github.com/pdone/lx-music-source")!)
-                    Button("导入 .js"){p.pick(script:true)}.buttonStyle(.bordered)
+                    Button("内置服务"){ neteasePort = 0;p.select(.lx) }.buttonStyle(.bordered)
+                    TextField("端口",text:$apiPort).frame(width:64)
+                    Button("连接本机 API"){
+                        if let n = Int(apiPort),(1...65535).contains(n) { neteasePort = n;p.select(.lx) }
+                        else { p.message = "端口范围为 1–65535" }
+                    }.buttonStyle(.bordered)
                 }
-                ForEach(p.scripts.keys.sorted(),id:\.self) { name in
-                    Button { p.sourceName = name;p.select(.lx) } label:{
-                        Label(name,systemImage:p.catalog == .lx && name == p.sourceName ? "checkmark.circle.fill" : "circle")
-                    }.foregroundStyle(mint)
+                if neteasePort == 0 {
+                    HStack {
+                        if p.signedIn {
+                            Text("网易云已登录")
+                            Button("退出登录"){ Task { _ = try? await Embedded.shared.call("logout");p.signedIn = false } }.buttonStyle(.bordered)
+                        } else {
+                            Button("网易云扫码登录"){ p.accountOpen = true }.buttonStyle(.borderedProminent)
+                        }
+                        Text("登录仅本次运行有效。").foregroundStyle(.secondary)
+                    }
                 }
-                Text("可多次导入并切换可信脚本，仅支持部分 wy / musicUrl 接口。退出后清空脚本。").foregroundStyle(.secondary)
+                Text("默认使用内置服务，按歌曲 ID 播放和获取歌词。也可选用自行部署的本机服务。").font(.caption).foregroundStyle(.secondary)
+                Text("其他国内曲库自动匹配同名、同歌手的本地文件和平台公开音频。无法直接播放时可前往官方页面。仅标有试听的选项播放片段。").foregroundStyle(.secondary)
                 Divider()
                 Toggle("在线歌曲自动匹配歌词 · LRCLIB",isOn:$p.autoLyrics)
                     .onChange(of:p.autoLyrics) { _,_ in p.loadLyrics() }
