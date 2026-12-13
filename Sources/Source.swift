@@ -93,9 +93,19 @@ func resolve(_ job:Job) throws -> URL {
     }
     return url
 }
-func search(_ query:String,lx:Bool) async throws -> [Track] {
+func search(_ query:String,catalog:Catalog) async throws -> [Track] {
+    if catalog == .radio {
+        return stations.filter { query.isEmpty || ($0.title+$0.artist).localizedCaseInsensitiveContains(query) }
+    }
+    if catalog == .deezer {
+        var parts = URLComponents(string:"https://api.deezer.com/search")!
+        parts.queryItems = [URLQueryItem(name:"q",value:query),URLQueryItem(name:"limit",value:"30")]
+        let (data,_) = try await URLSession.shared.data(for:URLRequest(url:parts.url!,timeoutInterval:12))
+        return try deezerTracks(data)
+    }
+    let lx = catalog == .lx
     var parts = URLComponents(string:lx ? "https://music.163.com/api/search/get/web" : "https://itunes.apple.com/search")!
-    let params = lx ? ["s":query,"type":"1","limit":"30","offset":"0"] : ["term":query,"country":"US","media":"music","entity":"song","limit":"30"]
+    let params = lx ? ["s":query,"type":"1","limit":"30","offset":"0"] : ["term":query,"country":catalog.country,"media":"music","entity":"song","limit":"30"]
     parts.queryItems = params.map { URLQueryItem(name:$0.key,value:$0.value) }
     var req = URLRequest(url:parts.url!,timeoutInterval:12)
     if lx { req.setValue("https://music.163.com/",forHTTPHeaderField:"Referer") }
@@ -115,6 +125,51 @@ func search(_ query:String,lx:Bool) async throws -> [Track] {
         guard let id = row["trackId"] as? Int,let name = row["trackName"] as? String,
               let s = row["previewUrl"] as? String,let url = URL(string:s),url.scheme == "https" else { return nil }
         let pic = (row["artworkUrl100"] as? String)?.replacingOccurrences(of:"100x100",with:"600x600")
-        return Track(id:"am:\(id)",title:name,artist:row["artistName"] as? String ?? "",url:url,image:pic.flatMap(URL.init(string:)),kind:"试听")
+        return Track(id:"am:\(id)",title:name,artist:row["artistName"] as? String ?? "",url:url,image:pic.flatMap(URL.init(string:)),kind:"Apple "+catalog.country+" 试听")
+    }
+}
+
+enum Catalog:String, CaseIterable, Identifiable {
+    case us = "Apple · 美国", hk = "Apple · 香港", jp = "Apple · 日本"
+    case deezer = "Deezer", radio = "SomaFM 电台", lx = "网易云 · LX"
+    var id:String { rawValue }
+    var country:String { self == .hk ? "HK" : self == .jp ? "JP" : "US" }
+    var detail:String {
+        switch self {
+        case .us: return "欧美及国际曲库 · 试听"
+        case .hk: return "华语与粤语 · 试听"
+        case .jp: return "日语与动漫 · 试听"
+        case .deezer: return "独立曲库 · 试听"
+        case .radio: return "连续直播 · 无需脚本"
+        case .lx: return "使用已导入的 wy 脚本"
+        }
+    }
+}
+let stations:[Track] = [
+    ("groovesalad","Groove Salad","氛围电子"),
+    ("gsclassic","Groove Salad Classic","经典氛围"),
+    ("secretagent","Secret Agent","电影配乐"),
+    ("dronezone","Drone Zone","深度放松"),
+    ("indiepop","Indie Pop Rocks!","独立流行"),
+    ("deepspaceone","Deep Space One","太空音乐")
+].enumerated().map { i,entry in
+    Track(id:"radio:"+entry.0,title:entry.1,artist:"SomaFM · "+entry.2,url:URL(string:"https://ice5.somafm.com/"+entry.0+"-128-mp3"),theme:i%3,kind:"直播")
+}
+func deezerTracks(_ data:Data) throws -> [Track] {
+    struct Response:Decodable {
+        struct Item:Decodable {
+            struct Artist:Decodable { var name:String }
+            struct Album:Decodable { var cover_big:String? }
+            var id:Int
+            var title:String
+            var artist:Artist
+            var album:Album?
+            var preview:String?
+        }
+        var data:[Item]
+    }
+    return try JSONDecoder().decode(Response.self,from:data).data.compactMap { song in
+        guard let s = song.preview,let url = URL(string:s),url.scheme == "https" else { return nil }
+        return Track(id:"dz:\(song.id)",title:song.title,artist:song.artist.name,url:url,image:song.album?.cover_big.flatMap(URL.init(string:)),kind:"Deezer 试听")
     }
 }

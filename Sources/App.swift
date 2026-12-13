@@ -19,7 +19,18 @@ import AVFoundation
                 """
                 let url = try resolve(Job(code:code,track:Track(id:"wy:42",title:"test",artist:"A")))
                 precondition(url.absoluteString == "https://example.org/42/128k")
-                print("PASS: audio, artwork, LX")
+                let lines = Verse.parse("[offset:100]\n[00:12.50][00:03.25]abc\n[01:01.500]end")
+                precondition(lines.count == 3 && lines[0].time == 3.15 && lines[1].time == 12.4)
+                let a = Track(id:"a",title:"a",artist:"A")
+                let b = Track(id:"b",title:"b",artist:"B")
+                let c = Track(id:"c",title:"c",artist:"A")
+                let taste = Taste([a],[a])
+                precondition(taste.rank([a,b,c,c],hidden:[]) == [c,b,a])
+                precondition(taste.rank([b,c],hidden:[c.fingerprint]) == [b])
+                let response = #"{"data":[{"id":123,"title":"A","artist":{"name":"B"},"preview":"https://example.org/t.mp3"}]}"#
+                let tracks = try deezerTracks(Data(response.utf8))
+                precondition(tracks.first?.id == "dz:123" && stations.count == 6)
+                print("PASS: audio, artwork, LX, LRC, ranking, deduplication, hidden tracks, Deezer, radio")
                 exit(0)
             } catch { print(error);exit(1) }
         }
