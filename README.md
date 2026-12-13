@@ -1,6 +1,6 @@
 # 潮汐音乐 Tide
 
-SwiftUI + AVFoundation 原生 macOS 播放器。以大封面、随曲变化的深色背景和常驻控制栏为主。0.2 在 Apple Silicon、macOS 26.2 上构建。
+SwiftUI + AVFoundation 原生 macOS 播放器。以大封面、随曲变化的深色背景和常驻控制栏为主。0.3 在 Apple Silicon、macOS 26.2 上构建。
 
 ## 运行
 
@@ -19,6 +19,14 @@ open outputs/潮汐音乐.app
 - 在本地音乐页导入系统支持的音频文件。应用记住原路径，移动文件后需要重新导入。收藏和本地列表保存在当前用户的偏好设置中。
 - 输入歌名或歌手，回车搜索所选曲库中的试听片段。点击歌曲会把当前列表设为队列，右键可单独加入队列。
 - 音源管理可选择本地 UTF-8 .js 文件。可导入多个脚本，点名称切换。启用后搜索使用网易云接口，播放调用 LX 的 wy / musicUrl。退出后自动停用。
+
+## 0.3 全曲播放
+
+- 首次启动默认选中「全曲 · Audius」，首页联网加载热门曲目，搜索框支持歌手或歌名，留空按回车查看热门。仅列出声明允许公开播放、未设访问门槛且时长至少一分钟的曲目。实际可用性取决于上传者和网络，可能包括翻唱、混音和非原版录音。
+- 全曲推荐使用近期常听的 Audius 歌手和热门曲目，不自动切回 Apple 或 Deezer 试听。首次加载期间或热门列表不可用时，首页提供 Kevin MacLeod 纯音乐。点击「全曲 · 纯音乐」可单独查看这些作品。
+- 其他曲库的旧收藏及历史记录仍使用原来的播放地址。切换曲库后需要从新列表选歌，正在播放的歌曲不会被替换。
+- 本地文件按实际时长播放。Apple 各区和 Deezer 仅供试听，SomaFM 是直播。LX 脚本能否解析完整音频取决于具体服务。
+- 音乐来源 [Audius](https://audius.co/) 和 [Kevin MacLeod (incompetech.com)](https://incompetech.com/music/royalty-free/licenses/)。Kevin MacLeod 的原曲均保留标题与作者，通过原站在线播放，遵循 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。未将第三方录音打包进应用。
 
 ## 0.2 新功能
 

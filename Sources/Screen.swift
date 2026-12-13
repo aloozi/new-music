@@ -43,10 +43,10 @@ struct Screen:View {
                     .frame(maxWidth:.infinity,alignment:.leading)
                     Menu {
                         ForEach(Catalog.allCases) { choice in
-                            Button(choice.rawValue){ p.select(choice) }
+                            Button(choice.rawValue + ([.us,.hk,.jp,.deezer].contains(choice) ? " · 试听" : "")){ p.select(choice) }
                         }
-                    } label: { Label(p.catalog.rawValue,systemImage:"antenna.radiowaves.left.and.right") }
-                    .frame(width:162)
+                    } label: { Label(p.catalog.rawValue + ([.us,.hk,.jp,.deezer].contains(p.catalog) ? " · 试听" : ""),systemImage:"antenna.radiowaves.left.and.right") }
+                    .frame(width:185)
                     Button {
                         p.showLyrics = p.tab != tabs[0] || !p.showLyrics; p.tab = tabs[0]
                     } label: { Label(p.showLyrics && p.tab == tabs[0] ? "队列" : "歌词",systemImage:p.showLyrics && p.tab == tabs[0] ? "list.bullet" : "quote.bubble") }
@@ -84,7 +84,7 @@ struct Screen:View {
             ForEach([0,5,1,2,6,3,4],id:\.self) { i in
                 if i == 2 { Text("我的音乐").font(.caption).foregroundStyle(.secondary).padding(.top,20).padding(.leading,12) }
                 if i == 4 { Spacer() }
-                Button { p.tab = tabs[i]; if i == 5 { p.recommend() }; if i == 0 { p.showLyrics = false } } label:{
+                Button { p.tab = tabs[i]; if i == 1 && p.results.isEmpty { p.find() }; if i == 5 { p.recommend() }; if i == 0 { p.showLyrics = false } } label:{
                     Label(tabs[i],systemImage:symbols[i]).font(.system(size:15,weight:.medium))
                         .padding(13).frame(maxWidth:.infinity,alignment:.leading)
                         .foregroundStyle(p.tab == tabs[i] ? mint : .white.opacity(0.72))
@@ -104,7 +104,7 @@ struct Screen:View {
                 Spacer()
                 heart(p.current).font(.title)
             }
-            Text(p.current.artist).font(.title3).foregroundStyle(.secondary).lineLimit(1)
+            Text(p.current.artist+" · "+p.current.kind).font(.title3).foregroundStyle(.secondary).lineLimit(1)
             Spacer()
         }
     }
@@ -177,6 +177,7 @@ struct Screen:View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
                 Text("音源管理").font(.title.bold())
+                Link("Kevin MacLeod · incompetech.com · CC BY 4.0 ↗",destination:URL(string:"https://incompetech.com/music/royalty-free/licenses/")!)
                 LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:10) {
                     ForEach(Catalog.allCases) { item in
                         Button { p.select(item) } label:{

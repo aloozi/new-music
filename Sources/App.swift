@@ -30,7 +30,10 @@ import AVFoundation
                 let response = #"{"data":[{"id":123,"title":"A","artist":{"name":"B"},"preview":"https://example.org/t.mp3"}]}"#
                 let tracks = try deezerTracks(Data(response.utf8))
                 precondition(tracks.first?.id == "dz:123" && stations.count == 6)
-                print("PASS: audio, artwork, LX, LRC, ranking, deduplication, hidden tracks, Deezer, radio")
+                let sample = #"{"data":[{"id":"Abc12","title":"One","user":{"name":"Artist"},"duration":252,"is_streamable":true},{"id":"Def34","title":"Two","user":{"name":"Artist"},"duration":220,"is_streamable":true,"is_stream_gated":true},{"id":"Ghi56","title":"Three","user":{"name":"Artist"},"duration":30,"is_streamable":true}]}"#
+                let full = try audiusRows(Data(sample.utf8))
+                precondition(full.count == 1 && full[0].kind == "全曲 · 4:12" && full[0].url?.path == "/v1/tracks/Abc12/stream")
+                print("PASS: Audius filtering, audio, artwork, LX, LRC, ranking, deduplication, hidden tracks, Deezer, radio")
                 exit(0)
             } catch { print(error);exit(1) }
         }

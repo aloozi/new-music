@@ -18,7 +18,7 @@ import UniformTypeIdentifiers
     @Published var message = ""
     @Published var scripts = [String:String]()
     var source:String { scripts[sourceName] ?? "" }
-    @Published var catalog:Catalog = .us
+    @Published var catalog:Catalog = .full
     @Published var history = [Track]()
     @Published var picks = [Track]()
     @Published var reason = ""
@@ -52,7 +52,18 @@ import UniformTypeIdentifiers
         library = read("library")
         hearts = read("hearts")
         history = read("history")
-        if let name = UserDefaults.standard.string(forKey:"catalog"),let saved = Catalog(rawValue:name),saved != .lx { catalog = saved }
+        if let name = UserDefaults.standard.string(forKey:"catalogV3"),let saved = Catalog(rawValue:name),saved != .lx { catalog = saved }
+        if catalog == .full || catalog == .instrumental {
+            current = fullTracks[0]; queue = fullTracks
+            loadLyrics()
+            if catalog == .full {
+                let initial = generation
+                Task {
+                    guard let songs = try? await audius(""),!songs.isEmpty,initial == generation,catalog == .full,queue == fullTracks,tab == "正在播放" else { return }
+                    queue = songs;current = songs[0];loadLyrics()
+                }
+            }
+        }
         observer = audio.addPeriodicTimeObserver(forInterval:CMTime(seconds:0.25,preferredTimescale:600),queue:.main) { [weak self] t in
             Task { @MainActor in
                 guard let self else { return }
@@ -127,7 +138,7 @@ import UniformTypeIdentifiers
         resetSearch()
         tab = "搜索"
         let q = query.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !q.isEmpty || catalog == .radio else { return }
+        guard !q.isEmpty || [.full,.instrumental,.radio].contains(catalog) else { return }
         let id = requestID, selected = catalog
         searching = true
         Task {
@@ -190,9 +201,10 @@ extension Player {
         guard choice != .lx || !scripts.isEmpty else { pick(script:true);return }
         mixID = UUID(); refreshing = false
         catalog = choice
-        UserDefaults.standard.set(choice.rawValue,forKey:"catalog")
+        UserDefaults.standard.set(choice.rawValue,forKey:"catalogV3")
         resetSearch()
-        if choice == .radio { query = ""; find() }
+        if choice == .radio || choice == .instrumental { query = ""; find() }
+        else if choice == .full && tab != "为你推荐" { find() }
         else if tab == "搜索" && !query.isEmpty { find() }
         else if tab == "为你推荐" { recommend() }
     }
@@ -209,6 +221,31 @@ extension Player {
         let id = UUID(), selected = catalog
         mixID = id
         let local = (library+Track.demos).shuffled()
+        if selected == .instrumental {
+            picks = taste.rank(fullTracks.shuffled(),hidden:hidden)
+            reason = "全曲 · Kevin MacLeod"
+            refreshing = false
+            return
+        }
+        if selected == .full {
+            let artists = Set((hearts+history).filter{$0.id.hasPrefix("au:")}.map(\.artist))
+                .sorted { taste.scores[$0,default:0] > taste.scores[$1,default:0] }
+            let seed = artists.first
+            reason = seed.map { "全曲 · 根据你听过的 "+$0 } ?? "全曲 · Audius 热门独立音乐"
+            refreshing = true
+            picks = []
+            Task {
+                async let trends = audius("")
+                let matches = seed == nil ? [] : (try? await audius(seed!)) ?? []
+                let popular = (try? await trends) ?? []
+                guard id == mixID else { return }
+                refreshing = false
+                let pool = matches.shuffled()+popular.shuffled()
+                if pool.isEmpty { reason = "Audius 暂无结果，已改用 Kevin MacLeod 全曲" }
+                picks = taste.rank((pool.isEmpty ? fullTracks : pool)+library,hidden:hidden)
+            }
+            return
+        }
         if selected == .radio {
             picks = taste.rank(stations.shuffled(),hidden:hidden)
             reason = "根据收藏和收听记录排列直播频道"

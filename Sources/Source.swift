@@ -94,6 +94,10 @@ func resolve(_ job:Job) throws -> URL {
     return url
 }
 func search(_ query:String,catalog:Catalog) async throws -> [Track] {
+    if catalog == .full { return try await audius(query) }
+    if catalog == .instrumental {
+        return fullTracks.filter { query.isEmpty || ($0.title+$0.artist).localizedCaseInsensitiveContains(query) }
+    }
     if catalog == .radio {
         return stations.filter { query.isEmpty || ($0.title+$0.artist).localizedCaseInsensitiveContains(query) }
     }
@@ -130,12 +134,15 @@ func search(_ query:String,catalog:Catalog) async throws -> [Track] {
 }
 
 enum Catalog:String, CaseIterable, Identifiable {
+    case full = "全曲 · Audius", instrumental = "全曲 · 纯音乐"
     case us = "Apple · 美国", hk = "Apple · 香港", jp = "Apple · 日本"
     case deezer = "Deezer", radio = "SomaFM 电台", lx = "网易云 · LX"
     var id:String { rawValue }
     var country:String { self == .hk ? "HK" : self == .jp ? "JP" : "US" }
     var detail:String {
         switch self {
+        case .full: return "可搜索公开播放的独立音乐"
+        case .instrumental: return "Kevin MacLeod · 10 首作品"
         case .us: return "欧美及国际曲库 · 试听"
         case .hk: return "华语与粤语 · 试听"
         case .jp: return "日语与动漫 · 试听"
